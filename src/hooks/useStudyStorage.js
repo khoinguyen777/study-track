@@ -7,28 +7,29 @@ const GIST_FILENAME = 'study_db.json';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 function runLifecycleCleanup(rawDb) {
+  const safeDb = rawDb && typeof rawDb === 'object' && !Array.isArray(rawDb) ? rawDb : {};
   const todayKey = formatDateKey(new Date());
   const now = Date.now();
   let changed = false;
 
-  const nextDb = { ...rawDb };
+  const nextDb = { ...safeDb };
   const existingTrash = Array.isArray(nextDb._trash) ? nextDb._trash : [];
 
-  // 1. Permanently delete trash items older than 30 days
   const validTrash = existingTrash.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
     const expired = now - (item.deletedAt || now) >= THIRTY_DAYS_MS;
     if (expired) changed = true;
     return !expired;
   });
 
-  // 2. Move completed tasks whose deadline has passed (> 24h of that day) into _trash
   Object.keys(nextDb).forEach((key) => {
     if (key.startsWith('_')) return;
     const dayEntry = nextDb[key];
-    if (!dayEntry || !Array.isArray(dayEntry.tasks)) return;
+    if (!dayEntry || typeof dayEntry !== 'object' || !Array.isArray(dayEntry.tasks)) return;
 
     const remainingTasks = [];
     dayEntry.tasks.forEach((task) => {
+      if (!task || typeof task !== 'object') return;
       const expireRefDate = task.deadline || key;
       if (task.completed && expireRefDate < todayKey) {
         validTrash.unshift({
@@ -54,6 +55,15 @@ function runLifecycleCleanup(rawDb) {
   return { cleanedDb: nextDb, changed };
 }
 
+function hasMeaningfulData(dataObj) {
+  if (!dataObj || typeof dataObj !== 'object') return false;
+  return Object.keys(dataObj).some((k) => {
+    if (k === '_trash') return Array.isArray(dataObj._trash) && dataObj._trash.length > 0;
+    const entry = dataObj[k];
+    return Boolean(entry?.note?.trim()) || (Array.isArray(entry?.tasks) && entry.tasks.length > 0);
+  });
+}
+
 export function useStudyStorage() {
   const [db, setDb] = useState(() => {
     try {
@@ -76,8 +86,9 @@ export function useStudyStorage() {
 
   const [saveStatus, setSaveStatus] = useState('Saved');
   const isPullingRef = useRef(false);
+  const dbRef = useRef(db);
+  dbRef.current = db;
 
-  // Run periodic check every minute in case midnight passes while app stays open
   useEffect(() => {
     const interval = setInterval(() => {
       setDb((prev) => {
@@ -88,10 +99,32 @@ export function useStudyStorage() {
     return () => clearInterval(interval);
   }, []);
 
-  const saveSyncConfig = useCallback((token, gistId) => {
-    const clean = { token: token.trim(), gistId: gistId.trim() };
-    setSyncConfig(clean);
-    localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(clean));
+  const pushToGist = useCallback(async (targetDb, cfg) => {
+    if (!cfg?.token || !cfg?.gistId) return false;
+    setSaveStatus('Syncing...');
+    try {
+      const res = await fetch(`https://api.github.com/gists/${cfg.gistId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          files: {
+            [GIST_FILENAME]: {
+              content: JSON.stringify(targetDb, null, 2),
+            },
+          },
+        }),
+      });
+      if (!res.ok) throw new Error('Push failed');
+      setSaveStatus('Synced');
+      return true;
+    } catch {
+      setSaveStatus('Sync Error');
+      return false;
+    }
   }, []);
 
   const pullFromGist = useCallback(async (overrideConfig) => {
@@ -110,12 +143,17 @@ export function useStudyStorage() {
       if (!res.ok) throw new Error('Pull failed');
       const data = await res.json();
       const content = data.files?.[GIST_FILENAME]?.content;
-      if (content) {
-        const parsed = JSON.parse(content);
-        const { cleanedDb } = runLifecycleCleanup(parsed);
-        setDb(cleanedDb);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanedDb));
+      const parsed = content ? JSON.parse(content) : {};
+
+      // If remote Gist is empty but local has data, push local up instead of wiping local
+      if (!hasMeaningfulData(parsed) && hasMeaningfulData(dbRef.current)) {
+        isPullingRef.current = false;
+        return await pushToGist(dbRef.current, cfg);
       }
+
+      const { cleanedDb } = runLifecycleCleanup(parsed);
+      setDb(cleanedDb);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanedDb));
       setSaveStatus('Synced');
       return true;
     } catch {
@@ -126,7 +164,16 @@ export function useStudyStorage() {
         isPullingRef.current = false;
       }, 300);
     }
-  }, [syncConfig]);
+  }, [syncConfig, pushToGist]);
+
+  const saveSyncConfig = useCallback((token, gistId) => {
+    const clean = { token: token.trim(), gistId: gistId.trim() };
+    setSyncConfig(clean);
+    localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(clean));
+    if (clean.token && clean.gistId) {
+      pullFromGist(clean);
+    }
+  }, [pullFromGist]);
 
   useEffect(() => {
     if (syncConfig.token && syncConfig.gistId) {
@@ -143,24 +190,7 @@ export function useStudyStorage() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
 
         if (syncConfig.token && syncConfig.gistId) {
-          setSaveStatus('Syncing...');
-          const res = await fetch(`https://api.github.com/gists/${syncConfig.gistId}`, {
-            method: 'PATCH',
-            headers: {
-              Authorization: `Bearer ${syncConfig.token}`,
-              Accept: 'application/vnd.github+json',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              files: {
-                [GIST_FILENAME]: {
-                  content: JSON.stringify(db, null, 2),
-                },
-              },
-            }),
-          });
-          if (!res.ok) throw new Error('Push failed');
-          setSaveStatus('Synced');
+          await pushToGist(db, syncConfig);
         } else {
           setSaveStatus('Saved');
         }
@@ -170,10 +200,16 @@ export function useStudyStorage() {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [db, syncConfig]);
+  }, [db, syncConfig, pushToGist]);
 
   const getDayData = useCallback(
-    (dateKey) => db[dateKey] || { note: '', tasks: [] },
+    (dateKey) => {
+      const entry = db?.[dateKey];
+      return {
+        note: typeof entry?.note === 'string' ? entry.note : '',
+        tasks: Array.isArray(entry?.tasks) ? entry.tasks : [],
+      };
+    },
     [db]
   );
 
@@ -193,7 +229,7 @@ export function useStudyStorage() {
     };
     setDb((prev) => {
       const current = prev[dateKey] || { note: '', tasks: [] };
-      return { ...prev, [dateKey]: { ...current, tasks: [...current.tasks, newTask] } };
+      return { ...prev, [dateKey]: { ...current, tasks: [...(current.tasks || []), newTask] } };
     });
   }, []);
 
@@ -210,7 +246,7 @@ export function useStudyStorage() {
         };
         next[item.assignedDate] = {
           ...current,
-          tasks: [...current.tasks, newTask],
+          tasks: [...(current.tasks || []), newTask],
         };
       });
       return next;
@@ -220,7 +256,7 @@ export function useStudyStorage() {
   const toggleTask = useCallback((dateKey, taskId) => {
     setDb((prev) => {
       const current = prev[dateKey];
-      if (!current) return prev;
+      if (!current || !Array.isArray(current.tasks)) return prev;
       return {
         ...prev,
         [dateKey]: {
@@ -236,7 +272,7 @@ export function useStudyStorage() {
   const deleteTask = useCallback((dateKey, taskId) => {
     setDb((prev) => {
       const current = prev[dateKey];
-      if (!current) return prev;
+      if (!current || !Array.isArray(current.tasks)) return prev;
       return {
         ...prev,
         [dateKey]: {
@@ -249,7 +285,7 @@ export function useStudyStorage() {
 
   const restoreFromTrash = useCallback((trashItemId) => {
     setDb((prev) => {
-      const trashList = prev._trash || [];
+      const trashList = Array.isArray(prev._trash) ? prev._trash : [];
       const target = trashList.find((t) => t.id === trashItemId);
       if (!target) return prev;
 
@@ -262,7 +298,7 @@ export function useStudyStorage() {
         _trash: trashList.filter((t) => t.id !== trashItemId),
         [targetDate]: {
           ...currentDay,
-          tasks: [...currentDay.tasks, { ...restoredTask, completed: false }],
+          tasks: [...(currentDay.tasks || []), { ...restoredTask, completed: false }],
         },
       };
     });
@@ -271,7 +307,7 @@ export function useStudyStorage() {
   const permanentDeleteTrash = useCallback((trashItemId) => {
     setDb((prev) => ({
       ...prev,
-      _trash: (prev._trash || []).filter((t) => t.id !== trashItemId),
+      _trash: (Array.isArray(prev._trash) ? prev._trash : []).filter((t) => t.id !== trashItemId),
     }));
   }, []);
 
@@ -284,21 +320,22 @@ export function useStudyStorage() {
 
   const getAllTasks = useCallback(() => {
     const all = [];
+    if (!db || typeof db !== 'object') return all;
     Object.entries(db).forEach(([dateKey, data]) => {
-      if (dateKey.startsWith('_') || !data?.tasks) return;
+      if (dateKey.startsWith('_') || !Array.isArray(data?.tasks)) return;
       data.tasks.forEach((task) => {
         all.push({ ...task, assignedDate: dateKey });
       });
     });
     return all.sort((a, b) => {
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      return a.deadline.localeCompare(b.deadline);
+      return String(a.deadline || '').localeCompare(String(b.deadline || ''));
     });
   }, [db]);
 
   return {
     db,
-    trashTasks: db._trash || [],
+    trashTasks: Array.isArray(db?._trash) ? db._trash : [],
     saveStatus,
     syncConfig,
     saveSyncConfig,
