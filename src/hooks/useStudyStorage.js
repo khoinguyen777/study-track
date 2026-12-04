@@ -181,7 +181,7 @@ export function useStudyStorage() {
   }, [syncConfig, pushToGist]);
 
   const saveSyncConfig = useCallback((token, gistId) => {
-    const clean = { token: token.trim(), gistId: gistId.trim() };
+    const clean = { token: token.trim(), gistId: gistId.trim().split('/').pop() };
     setSyncConfig(clean);
     localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(clean));
     if (clean.token && clean.gistId) {
@@ -366,4 +366,5 @@ export function useStudyStorage() {
     getAllTasks,
   };
 }
+
 
