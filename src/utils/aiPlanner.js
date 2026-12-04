@@ -9,14 +9,19 @@ export async function parseScheduleWithAI(rawText, apiKey, referenceDate) {
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const todayDayName = dayNames[todayObj.getDay()];
 
-  const systemPrompt = `You are a strict schedule parser. Today is ${referenceDate} (${todayDayName}).
-Extract ALL actionable study tasks or events from the user's Vietnamese or English text without skipping any item.
+  const systemPrompt = `You are a minimalist study schedule parser. Today is ${referenceDate} (${todayDayName}).
+Extract ALL tasks, tests, or events from the user's Vietnamese or English input without skipping any item.
+
 Rules:
-1. Resolve relative dates accurately based on today (${referenceDate}, ${todayDayName}).
-2. "assignedDate" (YYYY-MM-DD) is the day the user plans to do the task (defaults to today ${referenceDate} if unspecified).
-3. "deadline" (YYYY-MM-DD) is the due date (if only one date is mentioned, set both assignedDate and deadline to that date).
-4. Keep "text" concise, clear, and action-oriented (preserve user's language).
-5. Return ONLY a valid JSON object containing a "tasks" array, no markdown fences, no extra explanation:
+1. Date calculation: Resolve relative time expressions accurately based on today (${referenceDate}, ${todayDayName}):
+   - "hôm nay" / "today" -> ${referenceDate}
+   - "mai" / "ngày mai" / "tomorrow" -> +1 day from today
+   - "mốt" / "ngày kia" -> +2 days from today
+   - "thứ X" / "chủ nhật" -> the upcoming day of week (if "tuần sau", add 7 days accordingly)
+2. "assignedDate" (YYYY-MM-DD): The target date the task takes place or should be done (defaults to today ${referenceDate} ONLY if no date/time is mentioned).
+3. "deadline" (YYYY-MM-DD): The due date or event date. If only one target date is mentioned (e.g., "mai khảo từ vựng cô Ngọc"), set BOTH "assignedDate" and "deadline" to that target date.
+4. "text": Keep it ultra-concise, natural, and easy to scan (2–6 words). Strip redundant time words ("mai", "thứ 2", "vào lúc...") since the date is already captured, capitalize proper nouns properly, and preserve the user's language (e.g., "mai khảo từ vựng cô ngọc" -> "Khảo từ vựng cô Ngọc", "thứ 5 nộp bài tập lý" -> "Nộp bài tập Lý").
+5. Return ONLY a valid JSON object with a "tasks" array, no markdown fences, no extra text:
 {"tasks": [{"text": "...", "assignedDate": "YYYY-MM-DD", "deadline": "YYYY-MM-DD"}]}`;
 
   let rawResponse = '';
