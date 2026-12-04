@@ -1,6 +1,8 @@
-﻿import { useState, useEffect, useCallback } from 'react';
+﻿import { useState, useEffect, useCallback, useRef } from 'react';
 
 const STORAGE_KEY = 'study_track_db_v2';
+const SYNC_CONFIG_KEY = 'study_track_gist_config';
+const GIST_FILENAME = 'study_db.json';
 
 export function useStudyStorage() {
   const [db, setDb] = useState(() => {
@@ -12,21 +14,102 @@ export function useStudyStorage() {
     }
   });
 
-  const [saveStatus, setSaveStatus] = useState('Saved');
+  const [syncConfig, setSyncConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SYNC_CONFIG_KEY);
+      return saved ? JSON.parse(saved) : { token: '', gistId: '' };
+    } catch {
+      return { token: '', gistId: '' };
+    }
+  });
 
+  const [saveStatus, setSaveStatus] = useState('Saved');
+  const isPullingRef = useRef(false);
+
+  const saveSyncConfig = useCallback((token, gistId) => {
+    const clean = { token: token.trim(), gistId: gistId.trim() };
+    setSyncConfig(clean);
+    localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(clean));
+  }, []);
+
+  const pullFromGist = useCallback(async (overrideConfig) => {
+    const cfg = overrideConfig || syncConfig;
+    if (!cfg.token || !cfg.gistId) return false;
+
+    setSaveStatus('Syncing...');
+    isPullingRef.current = true;
+    try {
+      const res = await fetch(`https://api.github.com/gists/${cfg.gistId}`, {
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          Accept: 'application/vnd.github+json',
+        },
+      });
+      if (!res.ok) throw new Error('Pull failed');
+      const data = await res.json();
+      const content = data.files?.[GIST_FILENAME]?.content;
+      if (content) {
+        const parsed = JSON.parse(content);
+        setDb(parsed);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+      }
+      setSaveStatus('Synced');
+      return true;
+    } catch {
+      setSaveStatus('Sync Error');
+      return false;
+    } finally {
+      setTimeout(() => {
+        isPullingRef.current = false;
+      }, 300);
+    }
+  }, [syncConfig]);
+
+  // Auto-pull on initial load if configured
   useEffect(() => {
+    if (syncConfig.token && syncConfig.gistId) {
+      pullFromGist();
+    }
+  }, []);
+
+  // Auto-save to localStorage & push to Gist on db change
+  useEffect(() => {
+    if (isPullingRef.current) return;
+
     setSaveStatus('Saving...');
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-        setSaveStatus('Saved');
+
+        if (syncConfig.token && syncConfig.gistId) {
+          setSaveStatus('Syncing...');
+          const res = await fetch(`https://api.github.com/gists/${syncConfig.gistId}`, {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${syncConfig.token}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              files: {
+                [GIST_FILENAME]: {
+                  content: JSON.stringify(db, null, 2),
+                },
+              },
+            }),
+          });
+          if (!res.ok) throw new Error('Push failed');
+          setSaveStatus('Synced');
+        } else {
+          setSaveStatus('Saved');
+        }
       } catch {
-        setSaveStatus('Error');
+        setSaveStatus('Sync Error');
       }
-    }, 250);
+    }, 600);
 
     return () => clearTimeout(timer);
-  }, [db]);
+  }, [db, syncConfig]);
 
   const getDayData = useCallback(
     (dateKey) => db[dateKey] || { note: '', tasks: [] },
@@ -93,5 +176,17 @@ export function useStudyStorage() {
     return all.sort((a, b) => a.deadline.localeCompare(b.deadline));
   }, [db]);
 
-  return { db, saveStatus, getDayData, updateNote, addTask, toggleTask, deleteTask, getAllTasks };
+  return {
+    db,
+    saveStatus,
+    syncConfig,
+    saveSyncConfig,
+    pullFromGist,
+    getDayData,
+    updateNote,
+    addTask,
+    toggleTask,
+    deleteTask,
+    getAllTasks,
+  };
 }

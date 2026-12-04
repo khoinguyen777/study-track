@@ -25,6 +25,9 @@ export default function App() {
   const {
     db,
     saveStatus,
+    syncConfig,
+    saveSyncConfig,
+    pullFromGist,
     getDayData,
     updateNote,
     addTask,
@@ -69,6 +72,10 @@ export default function App() {
           onToday={handleToday}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          syncConfig={syncConfig}
+          onSaveSyncConfig={saveSyncConfig}
+          onPullSync={pullFromGist}
+          saveStatus={saveStatus}
         />
         <CalendarGrid
           year={year}
