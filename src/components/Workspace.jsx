@@ -1,6 +1,6 @@
 ﻿import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { formatDisplayDate } from '../utils/dateUtils';
+import { formatDisplayDate, formatCompactDate } from '../utils/dateUtils';
 import NotesTab from './NotesTab';
 import TrackTab from './TrackTab';
 import PlanTab from './PlanTab';
@@ -23,8 +23,15 @@ export default function Workspace({
 }) {
   const [activeTab, setActiveTab] = useState('notes');
 
-  const getHeaderTitle = () => {
-    if (activeTab === 'notes') return formatDisplayDate(selectedDate);
+  const renderHeaderTitle = () => {
+    if (activeTab === 'notes') {
+      return (
+        <>
+          <span className="sm:hidden">{formatCompactDate(selectedDate)}</span>
+          <span className="hidden sm:inline">{formatDisplayDate(selectedDate)}</span>
+        </>
+      );
+    }
     if (activeTab === 'track') return 'All Deadlines';
     if (activeTab === 'plan') return 'AI Planner';
     return `Trash (${trashTasks.length})`;
@@ -34,7 +41,7 @@ export default function Workspace({
     <div className="bg-white dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 mt-4 shadow-sm dark:shadow-none">
       <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3 mb-4 gap-2">
         <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 truncate">
-          {getHeaderTitle()}
+          {renderHeaderTitle()}
         </h2>
 
         <div className="flex items-center gap-1.5 shrink-0">

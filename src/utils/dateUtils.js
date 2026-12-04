@@ -20,6 +20,11 @@ export function formatDisplayDate(dateKey) {
   return `${dayName}, ${monthName} ${d}, ${y}`;
 }
 
+export function formatCompactDate(dateKey) {
+  const [y, m, d] = dateKey.split('-');
+  return `${d}/${m}/${y.slice(-2)}`;
+}
+
 export function getDeadlineMeta(deadlineKey) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
