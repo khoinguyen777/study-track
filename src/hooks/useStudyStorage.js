@@ -70,7 +70,7 @@ export function useStudyStorage() {
       const saved = localStorage.getItem(STORAGE_KEY);
       const parsed = saved ? JSON.parse(saved) : {};
       return runLifecycleCleanup(parsed).cleanedDb;
-    } catch {
+    } catch (err) {
       return { _trash: [] };
     }
   });
@@ -79,7 +79,7 @@ export function useStudyStorage() {
     try {
       const saved = localStorage.getItem(SYNC_CONFIG_KEY);
       return saved ? JSON.parse(saved) : { token: '', gistId: '' };
-    } catch {
+    } catch (err) {
       return { token: '', gistId: '' };
     }
   });
@@ -122,8 +122,8 @@ export function useStudyStorage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSaveStatus('Synced');
       return true;
-    } catch {
-      setSaveStatus('Sync Error');
+    } catch (err) {
+      setSaveStatus(Sync Error ());
       return false;
     }
   }, []);
@@ -156,7 +156,7 @@ export function useStudyStorage() {
       let parsed = {};
       try {
         parsed = JSON.parse(content);
-      } catch {
+      } catch (err) {
         parsed = {};
       }
 
@@ -170,8 +170,8 @@ export function useStudyStorage() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanedDb));
       setSaveStatus('Synced');
       return true;
-    } catch {
-      setSaveStatus('Sync Error');
+    } catch (err) {
+      setSaveStatus(Sync Error ());
       return false;
     } finally {
       setTimeout(() => {
@@ -208,8 +208,8 @@ export function useStudyStorage() {
         } else {
           setSaveStatus('Saved');
         }
-      } catch {
-        setSaveStatus('Sync Error');
+      } catch (err) {
+        setSaveStatus(Sync Error ());
       }
     }, 600);
 
@@ -366,3 +366,4 @@ export function useStudyStorage() {
     getAllTasks,
   };
 }
+
