@@ -26,6 +26,12 @@ export default function NotesTab({
     setTaskText('');
   };
 
+  // Push completed tasks to the bottom
+  const sortedTasks = [...tasks].sort((a, b) => {
+    if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    return a.deadline.localeCompare(b.deadline);
+  });
+
   return (
     <div className="space-y-4">
       <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
@@ -55,14 +61,18 @@ export default function NotesTab({
         </div>
       </form>
 
-      {tasks.length > 0 && (
+      {sortedTasks.length > 0 && (
         <div className="space-y-1.5">
-          {tasks.map((task) => {
+          {sortedTasks.map((task) => {
             const meta = getDeadlineMeta(task.deadline);
             return (
               <div
                 key={task.id}
-                className="group flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-lg bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800/70"
+                className={`group flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-lg border transition-opacity ${
+                  task.completed
+                    ? 'bg-zinc-100/50 dark:bg-zinc-950/30 border-zinc-200/50 dark:border-zinc-800/40 opacity-60'
+                    : 'bg-zinc-50 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-zinc-800/70'
+                }`}
               >
                 <button
                   type="button"

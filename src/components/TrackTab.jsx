@@ -16,7 +16,13 @@ export default function TrackTab({ allTasks, onToggleTask, onDeleteTask }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       {BUCKETS.map((bucket) => {
-        const items = categorized.filter((t) => t.meta.category === bucket.id);
+        const items = categorized
+          .filter((t) => t.meta.category === bucket.id)
+          .sort((a, b) => {
+            if (a.completed !== b.completed) return a.completed ? 1 : -1;
+            return a.deadline.localeCompare(b.deadline);
+          });
+
         return (
           <div
             key={bucket.id}
@@ -33,7 +39,11 @@ export default function TrackTab({ allTasks, onToggleTask, onDeleteTask }) {
               {items.map((task) => (
                 <div
                   key={task.id}
-                  className="group flex items-start justify-between gap-2 p-2.5 rounded-md bg-white dark:bg-zinc-900/80 hover:bg-zinc-100/80 dark:hover:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800/60 shadow-2xs dark:shadow-none"
+                  className={`group flex items-start justify-between gap-2 p-2.5 rounded-md border transition-opacity ${
+                    task.completed
+                      ? 'bg-zinc-100/50 dark:bg-zinc-900/30 border-zinc-200/40 dark:border-zinc-800/30 opacity-60'
+                      : 'bg-white dark:bg-zinc-900/80 hover:bg-zinc-100/80 dark:hover:bg-zinc-900 border-zinc-200/70 dark:border-zinc-800/60 shadow-2xs dark:shadow-none'
+                  }`}
                 >
                   <button
                     type="button"
@@ -60,7 +70,7 @@ export default function TrackTab({ allTasks, onToggleTask, onDeleteTask }) {
                       <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400 dark:text-zinc-500">
                         <span>{task.deadline}</span>
                         <span>•</span>
-                        <span className={task.meta.diffDays < 0 ? 'text-rose-500 dark:text-rose-400' : ''}>
+                        <span className={!task.completed && task.meta.diffDays < 0 ? 'text-rose-500 dark:text-rose-400' : ''}>
                           {task.meta.badgeText}
                         </span>
                       </div>

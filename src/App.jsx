@@ -24,6 +24,7 @@ export default function App() {
 
   const {
     db,
+    trashTasks,
     saveStatus,
     syncConfig,
     saveSyncConfig,
@@ -31,8 +32,12 @@ export default function App() {
     getDayData,
     updateNote,
     addTask,
+    batchAddTasks,
     toggleTask,
     deleteTask,
+    restoreFromTrash,
+    permanentDeleteTrash,
+    emptyTrash,
     getAllTasks,
   } = useStudyStorage();
 
@@ -88,11 +93,16 @@ export default function App() {
           selectedDate={selectedDate}
           dayData={getDayData(selectedDate)}
           allTasks={getAllTasks()}
+          trashTasks={trashTasks}
           saveStatus={saveStatus}
           onUpdateNote={updateNote}
           onAddTask={addTask}
+          onBatchAddTasks={batchAddTasks}
           onToggleTask={toggleTask}
           onDeleteTask={deleteTask}
+          onRestoreTrash={restoreFromTrash}
+          onPermanentDeleteTrash={permanentDeleteTrash}
+          onEmptyTrash={emptyTrash}
         />
       </div>
     </div>
