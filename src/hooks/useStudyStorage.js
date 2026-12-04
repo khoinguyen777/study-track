@@ -3,7 +3,7 @@ import { formatDateKey } from '../utils/dateUtils';
 
 const STORAGE_KEY = 'study_track_db_v2';
 const SYNC_CONFIG_KEY = 'study_track_gist_config';
-const GIST_FILENAME = 'study_db.json';
+const DEFAULT_GIST_FILENAME = 'study_db.json';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 function runLifecycleCleanup(rawDb) {
@@ -86,6 +86,7 @@ export function useStudyStorage() {
 
   const [saveStatus, setSaveStatus] = useState('Saved');
   const isPullingRef = useRef(false);
+  const gistFilenameRef = useRef(DEFAULT_GIST_FILENAME);
   const dbRef = useRef(db);
   dbRef.current = db;
 
@@ -112,13 +113,13 @@ export function useStudyStorage() {
         },
         body: JSON.stringify({
           files: {
-            [GIST_FILENAME]: {
+            [gistFilenameRef.current]: {
               content: JSON.stringify(targetDb, null, 2),
             },
           },
         }),
       });
-      if (!res.ok) throw new Error('Push failed');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSaveStatus('Synced');
       return true;
     } catch {
@@ -134,18 +135,31 @@ export function useStudyStorage() {
     setSaveStatus('Syncing...');
     isPullingRef.current = true;
     try {
-      const res = await fetch(`https://api.github.com/gists/${cfg.gistId}`, {
+      const res = await fetch(`https://api.github.com/gists/${cfg.gistId}?t=${Date.now()}`, {
         headers: {
           Authorization: `Bearer ${cfg.token}`,
           Accept: 'application/vnd.github+json',
         },
       });
-      if (!res.ok) throw new Error('Pull failed');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const content = data.files?.[GIST_FILENAME]?.content;
-      const parsed = content ? JSON.parse(content) : {};
+      const filesObj = data.files || {};
+      const fileKeys = Object.keys(filesObj);
 
-      // If remote Gist is empty but local has data, push local up instead of wiping local
+      // Automatically detect exact filename in Gist (whether study_db.json or gistfile1.txt)
+      const targetFilename = filesObj[DEFAULT_GIST_FILENAME]
+        ? DEFAULT_GIST_FILENAME
+        : fileKeys[0] || DEFAULT_GIST_FILENAME;
+      gistFilenameRef.current = targetFilename;
+
+      const content = filesObj[targetFilename]?.content || '{}';
+      let parsed = {};
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        parsed = {};
+      }
+
       if (!hasMeaningfulData(parsed) && hasMeaningfulData(dbRef.current)) {
         isPullingRef.current = false;
         return await pushToGist(dbRef.current, cfg);
