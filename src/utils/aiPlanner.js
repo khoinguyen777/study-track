@@ -10,14 +10,14 @@ export async function parseScheduleWithAI(rawText, apiKey, referenceDate) {
   const todayDayName = dayNames[todayObj.getDay()];
 
   const systemPrompt = `You are a strict schedule parser. Today is ${referenceDate} (${todayDayName}).
-Extract actionable study tasks or events from the user's Vietnamese or English text.
+Extract ALL actionable study tasks or events from the user's Vietnamese or English text without skipping any item.
 Rules:
 1. Resolve relative dates accurately based on today (${referenceDate}, ${todayDayName}).
 2. "assignedDate" (YYYY-MM-DD) is the day the user plans to do the task (defaults to today ${referenceDate} if unspecified).
 3. "deadline" (YYYY-MM-DD) is the due date (if only one date is mentioned, set both assignedDate and deadline to that date).
 4. Keep "text" concise, clear, and action-oriented (preserve user's language).
-5. Return ONLY a valid JSON array of objects, no markdown fences, no extra explanation:
-[{"text": "...", "assignedDate": "YYYY-MM-DD", "deadline": "YYYY-MM-DD"}]`;
+5. Return ONLY a valid JSON object containing a "tasks" array, no markdown fences, no extra explanation:
+{"tasks": [{"text": "...", "assignedDate": "YYYY-MM-DD", "deadline": "YYYY-MM-DD"}]}`;
 
   let rawResponse = '';
 
@@ -38,6 +38,8 @@ Rules:
               { role: 'user', content: rawText },
             ],
             temperature: 0.1,
+            max_tokens: 32768,
+            response_format: { type: 'json_object' },
           }),
         });
         if (!res.ok) throw new Error(`Groq ${res.status}`);
@@ -62,6 +64,7 @@ Rules:
               contents: [{ parts: [{ text: `${systemPrompt}\n\nUser input:\n${rawText}` }] }],
               generationConfig: {
                 temperature: 0.1,
+                maxOutputTokens: 65536,
                 responseMimeType: 'application/json',
               },
             }),
@@ -80,9 +83,10 @@ Rules:
 
   const cleaned = rawResponse.replace(/```json|```/g, '').trim();
   const parsed = JSON.parse(cleaned);
-  if (!Array.isArray(parsed)) throw new Error('Invalid AI format');
+  const list = Array.isArray(parsed) ? parsed : parsed.tasks;
+  if (!Array.isArray(list)) throw new Error('Invalid AI format');
 
-  return parsed.map((item, idx) => ({
+  return list.map((item, idx) => ({
     tempId: `${Date.now()}-${idx}`,
     text: String(item.text || '').trim(),
     assignedDate: /^\d{4}-\d{2}-\d{2}$/.test(item.assignedDate) ? item.assignedDate : referenceDate,
