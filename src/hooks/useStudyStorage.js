@@ -6,6 +6,14 @@ const SYNC_CONFIG_KEY = 'study_track_gist_config';
 const DEFAULT_GIST_FILENAME = 'study_db.json';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+function extractGistId(input) {
+  return String(input || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .split('/')
+    .pop();
+}
+
 function runLifecycleCleanup(rawDb) {
   const safeDb = rawDb && typeof rawDb === 'object' && !Array.isArray(rawDb) ? rawDb : {};
   const todayKey = formatDateKey(new Date());
@@ -86,9 +94,12 @@ export function useStudyStorage() {
 
   const [saveStatus, setSaveStatus] = useState('Saved');
   const isPullingRef = useRef(false);
+  const isFirstMountRef = useRef(true);
   const gistFilenameRef = useRef(DEFAULT_GIST_FILENAME);
   const dbRef = useRef(db);
+  const syncConfigRef = useRef(syncConfig);
   dbRef.current = db;
+  syncConfigRef.current = syncConfig;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -123,13 +134,14 @@ export function useStudyStorage() {
       setSaveStatus('Synced');
       return true;
     } catch (err) {
-      setSaveStatus(Sync Error ());
+      console.error('Gist Push Error:', err);
+      setSaveStatus('Sync Error');
       return false;
     }
   }, []);
 
   const pullFromGist = useCallback(async (overrideConfig) => {
-    const cfg = overrideConfig || syncConfig;
+    const cfg = overrideConfig || syncConfigRef.current;
     if (!cfg.token || !cfg.gistId) return false;
 
     setSaveStatus('Syncing...');
@@ -146,7 +158,6 @@ export function useStudyStorage() {
       const filesObj = data.files || {};
       const fileKeys = Object.keys(filesObj);
 
-      // Automatically detect exact filename in Gist (whether study_db.json or gistfile1.txt)
       const targetFilename = filesObj[DEFAULT_GIST_FILENAME]
         ? DEFAULT_GIST_FILENAME
         : fileKeys[0] || DEFAULT_GIST_FILENAME;
@@ -161,7 +172,6 @@ export function useStudyStorage() {
       }
 
       if (!hasMeaningfulData(parsed) && hasMeaningfulData(dbRef.current)) {
-        isPullingRef.current = false;
         return await pushToGist(dbRef.current, cfg);
       }
 
@@ -171,31 +181,41 @@ export function useStudyStorage() {
       setSaveStatus('Synced');
       return true;
     } catch (err) {
-      setSaveStatus(Sync Error ());
+      console.error('Gist Pull Error:', err);
+      setSaveStatus('Sync Error');
       return false;
     } finally {
       setTimeout(() => {
         isPullingRef.current = false;
-      }, 300);
+      }, 800);
     }
-  }, [syncConfig, pushToGist]);
+  }, [pushToGist]);
 
   const saveSyncConfig = useCallback((token, gistId) => {
-    const clean = { token: token.trim(), gistId: gistId.trim().split('/').pop() };
+    const clean = {
+      token: String(token || '').trim(),
+      gistId: extractGistId(gistId),
+    };
     setSyncConfig(clean);
     localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(clean));
     if (clean.token && clean.gistId) {
       pullFromGist(clean);
+    } else {
+      setSaveStatus('Saved');
     }
   }, [pullFromGist]);
 
   useEffect(() => {
     if (syncConfig.token && syncConfig.gistId) {
-      pullFromGist();
+      pullFromGist(syncConfig);
     }
   }, []);
 
   useEffect(() => {
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      return;
+    }
     if (isPullingRef.current) return;
 
     setSaveStatus('Saving...');
@@ -203,18 +223,19 @@ export function useStudyStorage() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
 
-        if (syncConfig.token && syncConfig.gistId) {
-          await pushToGist(db, syncConfig);
+        const cfg = syncConfigRef.current;
+        if (cfg.token && cfg.gistId) {
+          await pushToGist(db, cfg);
         } else {
           setSaveStatus('Saved');
         }
       } catch (err) {
-        setSaveStatus(Sync Error ());
+        setSaveStatus('Sync Error');
       }
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [db, syncConfig, pushToGist]);
+  }, [db, pushToGist]);
 
   const getDayData = useCallback(
     (dateKey) => {
@@ -366,5 +387,3 @@ export function useStudyStorage() {
     getAllTasks,
   };
 }
-
-

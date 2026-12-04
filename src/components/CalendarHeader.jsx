@@ -24,7 +24,6 @@ export default function CalendarHeader({
   const handleSave = (e) => {
     e.preventDefault();
     onSaveSyncConfig(token, gistId);
-    onPullSync({ token: token.trim(), gistId: gistId.trim() });
     setShowSync(false);
   };
 
